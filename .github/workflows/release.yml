@@ -29,9 +29,9 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
@@ -55,7 +55,7 @@ jobs:
     needs: validate
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Run macOS regression tests before packaging
         run: swift test
@@ -108,7 +108,7 @@ jobs:
           test -n "$DEVELOPER_ID_APPLICATION" || { echo "::error::Missing DEVELOPER_ID_APPLICATION_NAME"; exit 1; }
           ./script/build_dmg.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tethershot-dmg
           path: dist/TetherShot-*-universal.dmg
@@ -118,9 +118,9 @@ jobs:
     needs: dmg
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
