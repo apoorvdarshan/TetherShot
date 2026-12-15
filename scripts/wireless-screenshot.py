@@ -33,7 +33,6 @@ import contextlib
 from importlib import metadata
 import json
 import os
-from pathlib import Path
 import re
 import select
 import struct
@@ -55,17 +54,20 @@ _EMPTY_EXIT_AFTER = 30
 _IDLE_POLL = 5
 
 
+# The oldest Wi-Fi engine the helper accepts: 11.49.5 has the iOS 27.2 RSD
+# identity fix. Setup and Repair install the pin in requirements-wireless.txt,
+# which may be newer; raising that pin must not send every existing install
+# through Repair. Raise this only when captures need a newer engine to work.
+_MINIMUM_ENGINE = (11, 49, 5)
+
+
 def require_supported_engine() -> None:
-    requirement = Path(__file__).with_name("requirements-wireless.txt").read_text()
-    minimum = re.search(r"^pymobiledevice3==(\d+)\.(\d+)\.(\d+)$", requirement, re.MULTILINE)
-    if minimum is None:
-        raise RuntimeError("Wi-Fi engine requirement is missing. Reinstall TetherShot.")
     try:
         installed = metadata.version("pymobiledevice3")
     except metadata.PackageNotFoundError:
         installed = "0.0.0"
     numbers = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", installed)
-    if numbers is None or tuple(map(int, numbers.groups())) < tuple(map(int, minimum.groups())):
+    if numbers is None or tuple(map(int, numbers.groups())) < _MINIMUM_ENGINE:
         raise RuntimeError("Wi-Fi engine is outdated. Run iPhone Wi-Fi Repair in TetherShot's Connections settings.")
 
 
