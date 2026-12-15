@@ -1,2 +1,4 @@
-# Includes the iOS 27.2 RSD identity fix and Wi-Fi pairing migration support.
+# The engine that setup and Repair install. Keep it at or above _MINIMUM_ENGINE in
+# wireless-screenshot.py (11.49.5: iOS 27.2 RSD identity fix, Wi-Fi pairing migration).
+# Existing installs only need that minimum, so raising this pin doesn't force Repair.
 pymobiledevice3==11.55.1
