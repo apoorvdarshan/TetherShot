@@ -64,3 +64,29 @@ if (links.length) {
 
 // Footer year
 document.querySelectorAll('[data-year]').forEach((el) => (el.textContent = new Date().getFullYear()));
+
+// Footer visitor count from visits.apoorvdarshan.com. Counts this browser at most once a day,
+// only on the deployed site; later loads just read the count. If it can't load, nothing shows.
+const visitEls = document.querySelectorAll('[data-visits]');
+if (visitEls.length && location.protocol === 'https:' && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+  const today = new Date().toISOString().slice(0, 10);
+  let counted;
+  try {
+    counted = localStorage.getItem('visit-day') === today;
+  } catch (_) {
+    counted = true; // Storage is blocked: only read the count, so this browser can't inflate it.
+  }
+  fetch('https://visits.apoorvdarshan.com/v1/tethershot', {
+    method: counted ? 'GET' : 'POST',
+    headers: { Accept: 'application/json' }
+  })
+    .then((response) => response.ok ? response.json() : null)
+    .then((data) => {
+      const visits = data && data.visits;
+      if (typeof visits !== 'number' || !Number.isFinite(visits) || visits <= 0) return;
+      try { localStorage.setItem('visit-day', today); } catch (_) {}
+      const label = `${new Intl.NumberFormat('en-US').format(visits)} ${visits === 1 ? 'visitor' : 'visitors'}`;
+      visitEls.forEach((el) => { el.textContent = label; el.hidden = false; });
+    })
+    .catch(() => {});
+}
