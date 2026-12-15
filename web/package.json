@@ -4,7 +4,7 @@
   "scripts": {
     "build": "node build.mjs",
     "deploy": "wrangler deploy",
-    "test": "node --test worker/*.test.mjs"
+    "test": "node --test worker/*.test.mjs test/*.test.mjs"
   },
   "devDependencies": {
     "wrangler": "4.156.0"
