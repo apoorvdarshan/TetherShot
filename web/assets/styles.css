@@ -255,6 +255,7 @@ details code, .prose code, .frow code { font-family: var(--mono); font-size: .85
 .footer ul a { color: var(--ink-2); font-size: .92rem; transition: color .2s; }
 .footer ul a:hover { color: var(--accent); }
 .footer-bottom { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 28px; border-top: 1px solid var(--line); font-size: .84rem; color: var(--ink-3); flex-wrap: wrap; font-family: var(--mono); letter-spacing: .02em; }
+.footer-visits::before { content: " · "; }
 
 /* Docs / legal -------------------------------------------------------- */
 .doc-layout { display: grid; grid-template-columns: 248px 1fr; gap: 56px; align-items: start; padding: 56px 0 100px; }
@@ -357,6 +358,8 @@ details code, .prose code, .frow code { font-family: var(--mono); font-size: .85
   .hero .lead { max-width: none; }
   section { padding: 66px 0; }
   .footer-bottom { flex-direction: column; align-items: flex-start; }
+  .footer-visits:not([hidden]) { display: block; }
+  .footer-visits::before { content: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
