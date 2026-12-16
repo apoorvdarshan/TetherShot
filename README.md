@@ -1,16 +1,21 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/apoorvdarshan/TetherShot/main/web/assets/logo.png" width="112" alt="TetherShot logo" />
+<img src="https://raw.githubusercontent.com/apoorvdarshan/TetherShot/main/web/assets/logo.png" width="168" alt="TetherShot logo" />
 
 <h1>TetherShot</h1>
 
-<strong>Take iPhone and Android screenshots from your Mac.</strong>
+<strong>See and capture your iPhone or Android screen from a native Mac app.</strong>
 
-<p>Press <kbd>⌘⇧7</kbd> while writing a bug report. TetherShot saves a PNG and copies it so you can paste without switching apps.</p>
+<p>USB or Wi-Fi · pixel-perfect captures · saved to a folder you choose · copied to your clipboard.</p>
 
 <p>
   <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Swift-6.0-FA7343?logo=swift&logoColor=white" alt="Swift 6" />
+  <img src="https://img.shields.io/badge/UI-SwiftUI-1575F9?logo=swift&logoColor=white" alt="SwiftUI" />
+  <img src="https://img.shields.io/badge/iPhone-USB%20%2B%20Wi--Fi-5856D6?logo=apple&logoColor=white" alt="iPhone USB + Wi-Fi" />
+  <img src="https://img.shields.io/badge/Homebrew-Cask-FBB040?logo=homebrew&logoColor=black" alt="Homebrew Cask" />
   <img src="https://img.shields.io/npm/v/tethershot?logo=npm&label=npm&color=CB3837" alt="npm version" />
+  <img src="https://img.shields.io/github/stars/apoorvdarshan/TetherShot?logo=github&color=FFCA28" alt="GitHub stars" />
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT License" />
   <a href="https://www.producthunt.com/products/tethershot-2/"><img src="https://img.shields.io/badge/Product_Hunt-Upvote-DA552F?logo=producthunt&logoColor=white" alt="Upvote on Product Hunt" /></a>
 </p>
@@ -20,57 +25,97 @@
   <a href="https://github.com/apoorvdarshan/homebrew-tap">Homebrew</a> ·
   <a href="https://www.npmjs.com/package/tethershot">npm</a> ·
   <a href="#installation">Install</a> ·
-  <a href="#first-screenshot">First screenshot</a> ·
   <a href="https://tethershot.apoorvdarshan.com/docs.html">Docs</a> ·
   <a href="#support">Support</a>
 </p>
 
+<p><code>brew install --cask apoorvdarshan/tap/tethershot</code></p>
+
+<br />
+
+<img src="https://raw.githubusercontent.com/apoorvdarshan/TetherShot/main/web/assets/og-v106.jpg" width="760" alt="TetherShot capture beam preview" />
+
 </div>
+
+---
+
+> **Status — shipping.** iPhone USB/Wi-Fi capture, Android ADB capture, clipboard, global hotkey, per-device folders, Homebrew and npm installs, and in-app self-update are working. Built and tested on macOS 26 (Tahoe) with iOS 26.
+
+## Why TetherShot
+
+macOS already exposes a tethered iPhone's screen as an AVFoundation source, while Android exposes its framebuffer through ADB. TetherShot turns both into a focused one-click capture workflow that writes straight to disk and your clipboard — including cable-free iPhone Wi-Fi capture through Apple's developer-services tunnel.
+
+## Features
+
+- 🔌 **USB capture** — a trusted, cabled iPhone is grabbed at full resolution via native AVFoundation. Instant, zero setup.
+- 📶 **Wi-Fi capture** — cable-free over your local network via a RemoteXPC tunnel ([`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3)). Pixel-perfect, even when the phone is locked.
+- 🤖 **Android capture** — discover authorized Android phones through ADB and capture their native framebuffer over USB or wireless debugging.
+- 🪪 **Stable device identity** — USB/Wi-Fi appearances of the same phone are merged, names can change safely, and hidden/quick-capture choices persist.
+- 📋 **Clipboard** — every capture is copied, ready to paste (toggle on by default).
+- ⌨️ **Global hotkey** — press <kbd>⌘⇧7</kbd> anywhere to capture every connected device, or choose one preferred iPhone and remember it across launches.
+- 🗂️ **Your folder, your rules** — any destination, timestamped filenames, optional per-device subfolders.
+- ⬆️ **Self-updating** — in-app **Check for Updates** downloads the signed, notarized GitHub release, verifies it, replaces the current app in place, and relaunches.
+- 🧭 **Single-window Mac dashboard** — capture, storage, connections, background behavior, updates, and project links stay together without sidebar navigation.
+- 🍥 **Optional menu-bar control** — enabled by default for quick capture and settings, and can be hidden persistently.
+- 🚀 **Launch at login** — keeps capture and the global hotkey ready in the background.
+- 🔒 **Local-first** — no account, no analytics, no servers. Screenshots never leave your Mac.
+
+## Requirements
+
+- **macOS 14 (Sonoma)+** — developed/tested on macOS 26 (Tahoe)
+- **Xcode Command Line Tools** — only needed to build from source (`xcode-select --install`)
+- **Node.js 18+** — only needed for npm installation
+- An **iPhone** you can set to *Trust This Computer*
+- For Wi-Fi: iPhone + Mac on the same network, plus [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3)
+- For Android: [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) and USB debugging or wireless debugging enabled
 
 ## Installation
 
-On **macOS 14 Sonoma or later**, install with Homebrew:
+### Via Homebrew — recommended
 
 ```bash
 brew install --cask apoorvdarshan/tap/tethershot
 ```
 
-Homebrew verifies the checksum and installs the signed, notarized app in `/Applications`. You can also [download the latest DMG](https://github.com/apoorvdarshan/TetherShot/releases/latest) and drag TetherShot into Applications. Both work on Apple silicon and Intel Macs.
+Homebrew downloads the checksum-verified, signed, and notarized universal DMG
+and installs TetherShot into `/Applications`. Future Cask versions follow the
+latest stable GitHub Release.
 
-## First screenshot
+### Via DMG
 
-Open TetherShot from Applications or Spotlight. Choose the connection that fits your phone:
+Download the signed, notarized universal DMG from the [latest GitHub release](https://github.com/apoorvdarshan/TetherShot/releases/latest), open it, and drag TetherShot into Applications. The same build runs natively on Apple silicon and Intel Macs and becomes the canonical `/Applications` copy.
 
-| Phone | Connect it to your Mac |
-| --- | --- |
-| **iPhone · USB** | Plug in the iPhone, unlock it and tap **Trust** if prompted. Allow **Camera** access on the Mac when asked. AVFoundation uses that permission to read the iPhone screen. TetherShot doesn't use your Mac's camera. |
-| **iPhone · Wi-Fi** | Put both devices on the same network. Start with **Connections → iPhone Wi-Fi → Set Up…** and follow the [one-time pairing steps](#iphone-wi-fi). |
-| **Android · USB or Wi-Fi** | Install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Enable USB debugging and authorize the Mac, or pair and connect with wireless debugging. Check that `adb devices` lists the phone as `device`, then refresh TetherShot. |
+### Via npm
 
-Click **Capture** next to the phone. Paste with <kbd>⌘V</kbd> in an app that accepts images, or find the PNG in `~/Pictures/TetherShot` by default. A phone named **Pixel 8** produces a filename like `Pixel-8_2026-06-11_14-23-05.png`.
+```bash
+npm install -g tethershot     # installs the CLI (and builds the app)
+tethershot install            # ensure the app is built into ~/Applications
+tethershot                    # launch it
+```
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/apoorvdarshan/TetherShot/main/web/assets/app-window.png" width="610" alt="TetherShot’s native Mac window with capture and settings controls" />
-</p>
+This path **builds from source on your machine** and lands in `~/Applications` (no sudo). If a signed `/Applications/TetherShot.app` already exists, the CLI preserves it instead of replacing its Developer ID signature with a local build.
 
-### Capturing several phones
+All installation methods use the same bundle identity and settings. Homebrew and
+the DMG install the canonical `/Applications` copy. If you install either after
+using npm, the stale `~/Applications` copy is moved to Trash on launch. Future
+in-app updates replace that canonical copy in place.
 
-Use **Screenshot All** to save a PNG for each visible phone. The shortcut <kbd>⌘⇧7</kbd> does the same by default. Each image replaces the previous one on the clipboard, so use the saved files when you need the whole set.
+> npm 11+ blocks `postinstall` scripts by default, so if the app isn't built after `npm install`, the explicit `tethershot install` step always does it.
 
-To keep the shortcut on one phone, set **Quick Capture Device**. TetherShot groups USB and Wi-Fi connections for the same phone and remembers the choice across launches, renames and connection changes. If that phone disconnects, the shortcut reports it as unavailable and leaves the other phones alone.
+### From source
 
-Captures are processed locally. TetherShot has no account requirement or analytics and doesn't upload your screenshots. The app has been tested on macOS 26 (Tahoe) with iOS 26.
+```bash
+git clone https://github.com/apoorvdarshan/TetherShot.git
+cd TetherShot
+./build.sh             # compiles + packages TetherShot.app
+open .build/TetherShot.app  # launches the app and menu-bar control
+```
 
-<details>
-<summary>View the TetherShot capture illustration</summary>
-
-<img src="https://raw.githubusercontent.com/apoorvdarshan/TetherShot/main/web/assets/og-v106.jpg" width="760" alt="TetherShot capture beam preview" />
-
-</details>
+On first USB capture, macOS asks for **Camera** permission — expected: the iPhone screen is delivered through the AVFoundation (camera) privacy bucket. TetherShot never uses your Mac's camera.
 
 ## Usage
 
-Closing the window keeps the shortcut active. Use the menu-bar icon for quick access or reopen TetherShot to return to the dashboard.
+Open TetherShot from Applications or Spotlight, or click its menu-bar icon, then pick your phone. The PNG saves to your folder (default `~/Pictures/TetherShot`) and copies to your clipboard. Closing the window leaves capture and the global hotkey active in the background; open TetherShot again to bring the window back.
 
 | Option | What it does |
 |---|---|
@@ -86,16 +131,12 @@ Closing the window keeps the shortcut active. Use the menu-bar icon for quick ac
 | **Launch at Login** | Keep TetherShot available across reboots |
 | **Check for Updates** | Verify the latest signed GitHub DMG, replace the current app, and relaunch |
 
-<a id="iphone-wi-fi"></a>
-
 ## Wireless (Wi-Fi) setup — one time
 
-For iPhone Wi-Fi capture, choose **Connections → iPhone Wi-Fi → Set Up…** and approve the administrator prompt. Setup installs [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) and a root LaunchDaemon (`tunneld`) that keeps a RemoteXPC tunnel available. Subsequent captures need no sudo. Android uses ADB and skips this setup.
-
-If you installed the npm CLI, you can run the same setup from Terminal:
+Wi-Fi capture uses a root LaunchDaemon (`tunneld`) that keeps a RemoteXPC tunnel alive so captures need no sudo.
 
 ```bash
-tethershot setup-wifi
+tethershot setup-wifi  # installs/repairs the engine and tunnel (admin approval)
 ```
 
 Then, with the iPhone connected by USB once:
@@ -119,53 +160,19 @@ connect the affected phone by USB if setup asks. Older engines can discover an
 iOS 27.2 phone while its screenshot service refuses connections; Repair updates
 both the engine and pairing instead of repeatedly restarting the app.
 
-After that you can unplug. Wi-Fi capture can also work with the iPhone locked. While the iPhone and Mac share a Wi-Fi network, the menu shows it as **(Wi-Fi)** and `tunneld` discovers it automatically. To remove the daemon, run `bash scripts/uninstall-tunneld.sh` from the repository root.
+After that you can unplug. While the iPhone and Mac share a Wi-Fi network, the menu shows it as **(Wi-Fi)** and `tunneld` discovers it automatically. Remove the daemon with `bash scripts/uninstall-tunneld.sh`.
 
 > **Why not AirPlay mirroring?** On macOS Tahoe, a mirrored iPhone window blacks out whenever a capture context is active — so TetherShot uses the developer-services path instead, capturing the device's own framebuffer regardless of transport.
 
-## Build from source or install the CLI
-
-Both methods need a Swift 6 toolchain. Install the Xcode Command Line Tools with `xcode-select --install` if needed.
-
-### Via npm
-
-Requires Node.js 18 or later.
-
-```bash
-npm install -g tethershot     # installs the CLI (and builds the app)
-tethershot install            # ensure the app is built into ~/Applications
-tethershot                    # launch it
-```
-
-This path **builds from source on your machine** and lands in `~/Applications` (no sudo). If a signed `/Applications/TetherShot.app` already exists, the CLI preserves it instead of replacing its Developer ID signature with a local build.
-
-All installation methods use the same bundle identity and settings. Homebrew and
-the DMG install the canonical `/Applications` copy. If you install either after
-using npm, the stale `~/Applications` copy is moved to Trash on launch. Future
-in-app updates replace that canonical copy in place.
-
-> If npm skips the `postinstall` script, run `tethershot install` explicitly.
-
-### From source
-
-```bash
-git clone https://github.com/apoorvdarshan/TetherShot.git
-cd TetherShot
-./build.sh             # compiles + packages TetherShot.app
-open .build/TetherShot.app  # launches the app and menu-bar control
-```
-
 ## CLI
-
-The npm package provides these commands. For a signed installation in `/Applications`, use **Check for Updates** in the app. The npm updater preserves that copy.
 
 ```bash
 tethershot            # launch the app
 tethershot install    # build & install to ~/Applications
-tethershot update     # update the npm package and relaunch
+tethershot update     # update to the latest published version
 tethershot setup-wifi # install the Wi-Fi tunnel service
 tethershot uninstall  # remove the app
-tethershot version    # print the npm package version
+tethershot version    # print the installed version
 ```
 
 ## How it works
