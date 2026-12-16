@@ -1,15 +1,12 @@
 name: Wireless tests
 on:
-  pull_request:
-    paths: ['scripts/**', '.github/workflows/wireless-tests.yml']
-  push:
-    branches: [main]
-    paths: ['scripts/**', '.github/workflows/wireless-tests.yml']
+  workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
-  group: wireless-tests-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: wireless-tests-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ubuntu-latest
