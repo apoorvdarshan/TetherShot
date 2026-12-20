@@ -13,16 +13,17 @@ struct MenuContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     devicesSection
+                    if !model.lastStatus.isEmpty {
+                        let failed = model.lastStatus.hasPrefix("Error")
+                        Label(model.lastStatus, systemImage: failed ? "exclamationmark.triangle.fill" : "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(failed ? Color.red : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Divider()
                     captureSection
                     Divider()
                     preferencesSection
-                    if !model.lastStatus.isEmpty {
-                        Label(model.lastStatus, systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,9 +106,10 @@ struct MenuContent: View {
                             }
                             Spacer(minLength: 4)
                             Button { model.capture(device) } label: {
-                                Label("Capture", systemImage: "camera")
+                                Label(model.capturingDeviceID == device.id ? "Capturing…" : "Capture", systemImage: "camera")
                             }
                             .buttonStyle(.borderedProminent)
+                            .disabled(model.isCapturing)
                             .help("Capture a screenshot from \(device.name)")
                             .accessibilityLabel("Capture \(device.name)")
                         }
@@ -119,6 +121,7 @@ struct MenuContent: View {
                     Button(action: model.captureAll) {
                         Label("Screenshot All", systemImage: "square.stack")
                     }
+                    .disabled(model.isCapturing)
                 }
             }
             HStack {
@@ -139,7 +142,7 @@ struct MenuContent: View {
                     .frame(maxWidth: 230, alignment: .trailing)
             }
             HStack {
-                Label(model.wirelessReady ? "Wi-Fi service installed" : "Wi-Fi not configured", systemImage: "wifi")
+                Label(model.wirelessReady ? "iPhone Wi-Fi ready" : "iPhone Wi-Fi not set up", systemImage: "wifi")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(model.wirelessReady ? "Repair…" : "Set Up…", action: model.setupWireless).font(.caption)

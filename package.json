@@ -1,6 +1,6 @@
 {
   "name": "tethershot",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "description": "Native macOS app for pixel-perfect iPhone or Android screenshots, saved locally and copied to your clipboard.",
   "bin": {
     "tethershot": "bin/tethershot.js"
@@ -12,8 +12,12 @@
   "files": [
     "bin/",
     "Sources/",
+    "Tests/TetherShotTests/*.swift",
     "Resources/",
-    "scripts/",
+    "scripts/*.sh",
+    "scripts/npm-postinstall.js",
+    "scripts/wireless-*.py",
+    "scripts/requirements-wireless.txt",
     "Package.swift",
     "build.sh"
   ],

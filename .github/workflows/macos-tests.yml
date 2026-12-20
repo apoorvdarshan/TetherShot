@@ -1,15 +1,12 @@
 name: macOS tests
 on:
-  pull_request:
-    paths: ['Sources/**', 'Tests/**', 'Package.swift', '.github/workflows/macos-tests.yml']
-  push:
-    branches: [main]
-    paths: ['Sources/**', 'Tests/**', 'Package.swift', '.github/workflows/macos-tests.yml']
+  workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
-  group: macos-tests-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: macos-tests-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: macos-15

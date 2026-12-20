@@ -132,6 +132,23 @@ class SetupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Wi-Fi engine.*Repair'):
                 helper.require_supported_engine()
 
+    def test_existing_engine_keeps_working_when_the_pin_moves_up(self):
+        # Setup installs the pin, but the helper only needs the minimum, so a
+        # dependency bump doesn't send every existing install through Repair.
+        requirement = setup.requirement(Path(__file__).with_name('requirements-wireless.txt'))
+        pinned = tuple(map(int, requirement.split('==')[1].split('.')))
+        self.assertGreaterEqual(pinned, helper._MINIMUM_ENGINE)
+        minimum = '.'.join(map(str, helper._MINIMUM_ENGINE))
+        with patch.object(helper.metadata, 'version', return_value=minimum):
+            helper.require_supported_engine()
+
+    def test_engine_just_below_minimum_fails_with_repair_guidance(self):
+        major, minor, patch_level = helper._MINIMUM_ENGINE
+        older = f'{major}.{minor}.{patch_level - 1}' if patch_level else f'{major}.{minor - 1}.999'
+        with patch.object(helper.metadata, 'version', return_value=older):
+            with self.assertRaisesRegex(RuntimeError, 'Wi-Fi engine.*Repair'):
+                helper.require_supported_engine()
+
     def test_daemon_uses_managed_engine_and_no_root_bytecode(self):
         home = Path('/Users/a person & another')
         tool = home / '.local/share/tethershot/wireless/bin/pymobiledevice3'
