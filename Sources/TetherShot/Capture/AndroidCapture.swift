@@ -5,6 +5,11 @@ import Foundation
 /// transferred as PNG files without installing anything on the phone.
 final class AndroidCapture: CaptureBackend {
     private let routeIdentities = AndroidRouteIdentityCache()
+    private let executablePath: String?
+
+    init(adbPath: String? = AndroidCapture.adbPath) {
+        executablePath = adbPath
+    }
 
     static let adbPath: String? = {
         let candidates = [
@@ -18,7 +23,7 @@ final class AndroidCapture: CaptureBackend {
     func discoverDevices() -> [CaptureDevice] { [] }
 
     func discoverDevicesAsync() async -> [CaptureDevice] {
-        guard let adb = Self.adbPath else { return [] }
+        guard let adb = executablePath else { return [] }
         let result = await Proc.run(adb, ["devices", "-l"], timeout: 8)
         guard result.status == 0 else { return [] }
         var routes: [AndroidDeviceParser.Route] = []
@@ -63,7 +68,7 @@ final class AndroidCapture: CaptureBackend {
         onRetry: @MainActor () -> Void = {},
         onProgress: (@Sendable (Int) -> Void)? = nil
     ) async throws -> Data {
-        guard let adb = Self.adbPath else {
+        guard let adb = executablePath else {
             throw CaptureError.other("Android platform tools are not installed.")
         }
 
