@@ -210,7 +210,7 @@ private struct ConnectionsDashboardSection: View {
                 SettingRow(
                     icon: "wifi",
                     title: "iPhone Wi-Fi",
-                    detail: model.wirelessReady ? "Tunnel service installed; repair if capture fails" : "One-time wireless setup required"
+                    detail: model.wirelessReady ? "Wi-Fi capture available; repair if capture fails" : "Set up or update Wi-Fi capture"
                 ) {
                     if model.wirelessReady {
                         ReadyLabel()

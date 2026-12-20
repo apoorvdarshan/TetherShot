@@ -1,17 +1,8 @@
 import Foundation
 
-/// Captures an iPhone screenshot over Wi-Fi (or USB) via Apple's developer
-/// services, by shelling out to `pymobiledevice3`.
-///
-/// The heavy lifting is done by a root `tunneld` LaunchDaemon (installed via
-/// scripts/install-tunneld.sh) that keeps RemoteXPC tunnels alive and exposes
-/// them on a local HTTP API. This backend just:
-///   1. asks tunneld which devices are reachable (and over which transport), and
-///   2. asks the long-lived scripts/wireless-screenshot.py helper for a frame,
-///      falling back to `developer dvt screenshot OUT --tunnel <UDID>`.
-///
-/// Because tunneld holds the tunnel, the capture command runs as a normal user
-/// with no sudo — and works whether the phone is on USB or pure Wi-Fi.
+/// Discovers paired phones through macOS and the optional tunneld service.
+/// The long-lived helper prefers Apple's tunnel. The command-line fallback
+/// must also select a route for the particular phone being captured.
 final class WirelessCapture: CaptureBackend {
 
     /// tunneld's default local HTTP API.
@@ -152,9 +143,10 @@ final class WirelessCapture: CaptureBackend {
     private let nameRefreshLock = NSLock()
     private var lastNameRefresh = Date.distantPast
 
-    /// True when the tunneld daemon answers — i.e. wireless setup is in place.
-    func isTunneldRunning() async -> Bool {
-        await tunneldDevices() != nil
+    func isWirelessReady() async -> Bool {
+        guard let session, let caps = await session.capabilities(), caps["engine"] == true else { return false }
+        if caps["native"] == true { return true }
+        return await tunneldDevices() != nil
     }
 
     /// Raw tunneld view: UDID -> list of tunnel interface names. nil if tunneld
@@ -179,7 +171,7 @@ final class WirelessCapture: CaptureBackend {
         []
     }
 
-    /// Surfaces every tunneled iPhone. AppModel merges matching hardware IDs,
+    /// Surfaces phones from either route. AppModel merges matching hardware IDs,
     /// advertises both transports, and prefers native USB capture when present.
     ///
     /// With `refreshNames` false (the hotkey path), cached names are reused and
@@ -187,28 +179,37 @@ final class WirelessCapture: CaptureBackend {
     /// Known UDIDs are still refreshed in the background so a phone renamed
     /// while the app runs doesn't keep showing its old name.
     func discoverDevicesAsync(refreshNames: Bool = true) async -> [CaptureDevice] {
-        guard let tunnels = await tunneldDevices() else { return [] }
+        async let nativeList = session?.nativeDevices()
+        let tunnels = await tunneldDevices() ?? [:]
         let tunneledDeviceIDs = tunnels.filter { !$0.value.isEmpty }.map(\.key)
         let cached = cachedNames()
-        let needsLookup = refreshNames || tunnels.keys.contains { cached[$0] == nil }
+        let needsLookup = refreshNames || tunneledDeviceIDs.contains { cached[$0] == nil }
         let names: [String: String]
-        if needsLookup {
+        if tunneledDeviceIDs.isEmpty {
+            names = cached
+        } else if needsLookup {
             names = await deviceNames(tunneledDeviceIDs: tunneledDeviceIDs)
         } else {
             names = cached
             scheduleNameRefresh(tunneledDeviceIDs: tunneledDeviceIDs)
         }
-        var devices: [CaptureDevice] = []
-        for (udid, interfaces) in tunnels where !interfaces.isEmpty {
-            let name = names[udid] ?? "iPhone …\(udid.suffix(5))"
-            devices.append(CaptureDevice(
-                id: DeviceIdentity.iOS(rawID: udid),
+        return Self.discoveredPhones(tunneled: tunneledDeviceIDs, native: await nativeList ?? [:], names: names)
+    }
+
+    static func discoveredPhones(tunneled: [String], native: [String: String], names: [String: String]) -> [CaptureDevice] {
+        var seen = Set<String>()
+        return (tunneled.sorted() + native.keys.sorted()).compactMap { udid in
+            let id = DeviceIdentity.iOS(rawID: udid)
+            guard seen.insert(id).inserted else { return nil }
+            let nativeName = native[udid]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = nativeName.flatMap { $0.isEmpty ? nil : $0 } ?? names[udid] ?? "iPhone …\(udid.suffix(5))"
+            return CaptureDevice(
+                id: id,
                 captureID: udid,
                 name: name,
                 connection: .wireless
-            ))
+            )
         }
-        return devices
     }
 
     /// Re-resolves device names off the capture path, at most once every few
@@ -254,7 +255,7 @@ final class WirelessCapture: CaptureBackend {
     }
 
     /// Clears warm state for devices that are no longer visible so a returning
-    /// phone warms again. Nothing is sent on the capture pipe.
+    /// phone warms again.
     func forget(deviceIDs gone: Set<String>) {
         for id in gone {
             session?.forget(deviceID: id)
@@ -268,7 +269,7 @@ final class WirelessCapture: CaptureBackend {
                 Log.shared.log("wireless: helper screenshot \(deviceID)")
                 return png
             } catch {
-                if error.localizedDescription.hasPrefix("Wi-Fi engine") { throw error }
+                if error.localizedDescription.hasPrefix("Wi-Fi engine") || error is WirelessTransferTimeout { throw error }
                 Log.shared.log("wireless: helper failed (\(error.localizedDescription)), using CLI")
             }
         }
@@ -283,20 +284,26 @@ final class WirelessCapture: CaptureBackend {
             .appendingPathComponent("tethershot-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: out) }
 
-        Log.shared.log("wireless: dvt screenshot --tunnel \(deviceID)")
+        let transport = Self.transport(for: deviceID, tunnels: await tunneldDevices() ?? [:])
+        Log.shared.log("wireless: dvt screenshot \(transport.joined(separator: " "))")
         let result = await Proc.run(
             pmd3,
-            ["developer", "dvt", "screenshot", out.path, "--tunnel", deviceID],
+            ["developer", "dvt", "screenshot", out.path] + transport,
             timeout: 40
         )
         guard result.status == 0, FileManager.default.fileExists(atPath: out.path) else {
             Log.shared.log("wireless: failed status=\(result.status) err=\(result.stderr.prefix(200))")
             if result.stderr.contains("tunnel") || result.stderr.contains("RemoteServiceDiscovery") {
-                throw CaptureError.other("No tunnel to this device. Is it on the same Wi-Fi and is tunneld running?")
+                throw CaptureError.other("Cannot reach this iPhone. Check Wi-Fi and pairing, then try iPhone Wi-Fi Repair.")
             }
             throw CaptureError.other(firstLine(result.stderr) ?? "Wireless capture failed.")
         }
         return try Data(contentsOf: out)
+    }
+
+    static func transport(for deviceID: String, tunnels: [String: [String]]) -> [String] {
+        if tunnels[deviceID]?.isEmpty == false { return ["--tunnel", deviceID] }
+        return ["--native", "--udid", deviceID]
     }
 
     private func firstLine(_ text: String) -> String? {

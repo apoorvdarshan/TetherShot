@@ -1,18 +1,27 @@
 import Foundation
 
+/// The phone answered, but its screenshot missed the transfer deadline.
+/// Retrying through the CLI would start another long transfer.
+struct WirelessTransferTimeout: LocalizedError {
+    var errorDescription: String? { "iPhone screenshot transfer timed out. Check the Wi-Fi connection and try again." }
+}
+
 /// Talks to `scripts/wireless-screenshot.py`, a long-lived helper that keeps
 /// one DVT connection open per iPhone. A capture is then a single request
 /// instead of a new Python process, RemoteXPC handshake and instruments
 /// channel, which cut Wi-Fi captures from roughly 0.7 s to 0.1 s.
 ///
-/// Requests are serialized on one queue. Any failure tears the helper down so
-/// the next request starts a fresh one, and callers fall back to the CLI.
+/// Requests are serialized on one queue. Broken pipes and invalid frames
+/// restart the helper on the next request; device errors stay per request.
 ///
 /// Forgetting a device clears the helper's reconnect state with a close request.
 final class WirelessScreenshotSession: @unchecked Sendable {
-    /// Covers a warm, which can include a reconnect, and a fresh capture. The
-    /// watchdog only fires when the helper is genuinely stuck.
-    private static let requestTimeout: TimeInterval = 30
+    /// Covers a warm, which can include a reconnect, and a fresh capture of a
+    /// large screenshot over slow Wi-Fi. The watchdog only fires when the
+    /// helper is genuinely stuck.
+    private static let requestTimeout: TimeInterval = 85
+    /// Listing browses macOS's pairing daemon for 1 s, plus a helper start.
+    private static let listTimeout: TimeInterval = 8
 
     private let pythonPath: String
     private let helperPath: String
@@ -84,6 +93,32 @@ final class WirelessScreenshotSession: @unchecked Sendable {
         queue.async { self.stop() }
     }
 
+    func capabilities() async -> [String: Bool]? {
+        let result = await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: self.send("caps", "", timeout: Self.listTimeout))
+            }
+        }
+        guard case .success(let payload) = result else { return nil }
+        return try? JSONDecoder().decode([String: Bool].self, from: payload)
+    }
+
+    /// UDID -> name for phones macOS's own pairing daemon can reach, which the
+    /// helper can capture through Apple's tunnel when tunneld has lost them.
+    /// Empty when that path is unavailable.
+    func nativeDevices() async -> [String: String] {
+        let result = await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: self.send("list", "", timeout: Self.listTimeout))
+            }
+        }
+        guard case .success(let payload) = result,
+              let devices = try? JSONSerialization.jsonObject(with: payload) as? [String: String] else {
+            return [:]
+        }
+        return devices
+    }
+
     /// Runs on `queue`. The watchdog terminates a stuck helper, which unblocks
     /// the pending read with EOF.
     private func send(_ command: String, _ deviceID: String, timeout: TimeInterval) -> Result<Data, Error> {
@@ -97,10 +132,13 @@ final class WirelessScreenshotSession: @unchecked Sendable {
             let header = try read(5, from: output)
             let length = header.dropFirst().reduce(0) { $0 << 8 | Int($1) }
             let payload = try read(length, from: output)
-            switch header.first {
-            case UInt8(ascii: "P"), UInt8(ascii: "K"):
+            switch (command, header.first) {
+            case ("shot", UInt8(ascii: "P")), ("warm", UInt8(ascii: "K")), ("close", UInt8(ascii: "K")),
+                 ("list", UInt8(ascii: "J")), ("caps", UInt8(ascii: "J")):
                 return .success(payload)
-            case UInt8(ascii: "E"):
+            case ("shot", UInt8(ascii: "T")):
+                return .failure(WirelessTransferTimeout())
+            case (_, UInt8(ascii: "E")):
                 return .failure(CaptureError.other(String(decoding: payload, as: UTF8.self)))
             default:
                 throw CaptureError.other("Wireless helper sent an unexpected reply.")
