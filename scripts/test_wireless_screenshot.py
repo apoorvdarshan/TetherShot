@@ -269,12 +269,15 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fallback.closed)
 
     async def test_foreground_fallback_retries_only_a_changed_address(self):
-        for latest in [('old', 1234), ('new', 1234)]:
-            with self.subTest(latest=latest), \
-                    patch.object(helper, 'tunnel_address', side_effect=[('old', 1234), latest]), \
+        for listings, latest in [([tunnels('old')], None), ([tunnels()], ('new', 1234)),
+                                 ([{}, tunnels()], ('new', 1234)), ([{}, {}], None)]:
+            with self.subTest(listings=listings), \
+                    patch.object(helper, '_TUNNEL_REBUILD_GRACE', 0), \
+                    patch.object(helper, 'tunnel_address', return_value=('old', 1234)), \
+                    patch.object(helper, 'list_tunnels', side_effect=listings) as lookup, \
                     patch.object(self.server, 'open_native', side_effect=ConnectionError('unavailable')), \
                     patch.object(self.server, 'open_tunneld', side_effect=[asyncio.TimeoutError(), FakeSession(latest)]) as connect:
-                if latest[0] == 'old':
+                if latest is None:
                     with self.assertRaisesRegex(RuntimeError, 'TimeoutError'):
                         await self.server.connect('phone')
                     self.assertEqual(connect.await_count, 1)
@@ -283,6 +286,7 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(session.address, latest)
                     self.assertEqual(connect.await_count, 2)
                     connect.assert_awaited_with('phone', latest)
+                self.assertEqual(lookup.call_count, len(listings))
                 await self.server.forget('phone')
 
     async def test_failed_apple_tunnel_attempt_keeps_working_fallback(self):

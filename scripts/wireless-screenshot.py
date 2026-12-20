@@ -68,10 +68,11 @@ _CONNECT_TIMEOUT = 6
 # finds Apple's tunnel unreachable. That is a close left over from the
 # interrupted refresh, a tunnel lookup (2), _PROBE_TIMEOUT, _CAPTURE_TIMEOUT,
 # a close, _NATIVE_CONNECT_TIMEOUT, a close, a second lookup, _CONNECT_TIMEOUT
-# and _CAPTURE_TIMEOUT again: about 66 s. A moved tunnel can add a lookup,
-# a close and one more connect, so allow another 10 s on the Swift side.
+# and _CAPTURE_TIMEOUT again: about 66 s. A moved tunnel can add two lookups,
+# a brief gap, a close and one more connect.
 _CAPTURE_TIMEOUT = 20
 _CLOSE_TIMEOUT = 1.5
+_TUNNEL_REBUILD_GRACE = 2
 # How long to keep running with no devices to keep warm before exiting, and how
 # long a device's tunnel may stay missing before it is forgotten. The client
 # restarts the helper on the next request, so this only bounds idle residency.
@@ -419,7 +420,12 @@ class Server:
             return await self.open_tunneld(udid, address)
         except (OSError, asyncio.TimeoutError):
             try:
-                latest = await asyncio.to_thread(tunnel_address, udid)
+                latest = first_address(await asyncio.to_thread(list_tunnels), udid)
+                if latest is None:
+                    # The old address vanished mid-connect. Give tunneld a
+                    # moment to publish its replacement for this phone.
+                    await asyncio.sleep(_TUNNEL_REBUILD_GRACE)
+                    latest = first_address(await asyncio.to_thread(list_tunnels), udid)
             except Exception:
                 latest = None
             if latest is None or latest == address:
