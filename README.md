@@ -133,16 +133,16 @@ Open TetherShot from Applications or Spotlight, or click its menu-bar icon, then
 
 ## Wireless (Wi-Fi) setup — one time
 
-**On the main branch (after v1.0.23):** TetherShot tries the connection macOS
+**Starting with v1.0.24**, TetherShot tries the connection macOS
 already maintains with a paired iPhone. If you have `pymobiledevice3` 11.49.5
 or newer and the phone appears over Wi-Fi, try a capture first. You can use
 this connection without installing a background service. Xcode shares it,
-so wireless debugging can interrupt a capture.
+so captures and wireless debugging can interrupt each other.
 
 For a new setup, open **Connections → iPhone Wi-Fi → Set Up…**. This installs
 the capture engine and a separate service (`tunneld`) with administrator
-approval. Version 1.0.23 uses this service for Wi-Fi capture. Newer builds
-can fall back to it when the macOS connection is unavailable.
+approval. TetherShot uses this service as a backup when the macOS
+connection is unavailable.
 If you installed the CLI, you can also run:
 
 ```bash
