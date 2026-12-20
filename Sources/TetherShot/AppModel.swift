@@ -249,9 +249,16 @@ final class AppModel: ObservableObject {
             case .wireless:
                 png = try await wireless.capture(deviceID: device.captureID)
             case .androidUSB, .androidWireless:
-                png = try await android.capture(device: device) {
+                png = try await android.capture(device: device, onRetry: {
                     self.lastStatus = "Android Wi-Fi stalled. Retrying \(device.name)…"
-                }
+                }, onProgress: { [weak self] bytes in
+                    guard bytes >= 1024 else { return }
+                    Task { @MainActor in
+                        guard let self, self.capturingDeviceID == device.id else { return }
+                        let size = bytes.formatted(.byteCount(style: .file))
+                        self.lastStatus = "Receiving screenshot from \(device.name)… \(size)"
+                    }
+                })
             }
             try save(png: png, device: device)
             await pasteIfNeeded(destination: pasteDestination, clipboardChangeCount: NSPasteboard.general.changeCount)

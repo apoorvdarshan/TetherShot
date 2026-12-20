@@ -25,10 +25,18 @@ enum Proc {
         )
     }
 
-    static func runData(_ launchPath: String, _ arguments: [String], timeout: TimeInterval) async -> DataResult {
+    static func runData(
+        _ launchPath: String,
+        _ arguments: [String],
+        timeout: TimeInterval,
+        idleTimeout: TimeInterval? = nil,
+        onProgress: (@Sendable (Int) -> Void)? = nil
+    ) async -> DataResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                continuation.resume(returning: runDataBlocking(launchPath, arguments, timeout: timeout))
+                continuation.resume(returning: runDataBlocking(
+                    launchPath, arguments, timeout: timeout, idleTimeout: idleTimeout, onProgress: onProgress
+                ))
             }
         }
     }
@@ -36,7 +44,9 @@ enum Proc {
     private static func runDataBlocking(
         _ launchPath: String,
         _ arguments: [String],
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        idleTimeout: TimeInterval?,
+        onProgress: (@Sendable (Int) -> Void)?
     ) -> DataResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launchPath)
@@ -56,20 +66,44 @@ enum Proc {
             return DataResult(status: -1, stdout: Data(), stderr: error.localizedDescription, timedOut: false)
         }
 
-        // Drain pipes concurrently so a chatty tool can't fill the buffer and deadlock.
+        let deadline = DispatchTime.now() + timeout
+        let activity = DispatchSemaphore(value: 0)
+        // Drain pipes concurrently. Only stdout advances a transfer's idle
+        // deadline, so diagnostic output can't keep a stuck command alive.
         var outData = Data()
         var errData = Data()
         let drain = DispatchGroup()
         drain.enter()
-        DispatchQueue.global().async { outData = outPipe.fileHandleForReading.readDataToEndOfFile(); drain.leave() }
+        DispatchQueue.global().async {
+            defer { drain.leave() }
+            let reader = outPipe.fileHandleForReading
+            if idleTimeout == nil && onProgress == nil {
+                outData = reader.readDataToEndOfFile()
+                return
+            }
+            while true {
+                let chunk = reader.availableData
+                if chunk.isEmpty { break }
+                outData.append(chunk)
+                activity.signal()
+                onProgress?(outData.count)
+            }
+        }
         drain.enter()
         DispatchQueue.global().async { errData = errPipe.fileHandleForReading.readDataToEndOfFile(); drain.leave() }
 
-        let deadline = DispatchTime.now() + timeout
         let exited = DispatchGroup()
         exited.enter()
-        DispatchQueue.global().async { process.waitUntilExit(); exited.leave() }
-        let timedOut = exited.wait(timeout: deadline) == .timedOut
+        DispatchQueue.global().async {
+            process.waitUntilExit()
+            exited.leave()
+            activity.signal()
+        }
+        while DispatchTime.now() < deadline {
+            let next = idleTimeout.map { min(deadline, .now() + $0) } ?? deadline
+            if activity.wait(timeout: next) == .timedOut || !process.isRunning { break }
+        }
+        let timedOut = process.isRunning
         if timedOut {
             process.terminate()
             if exited.wait(timeout: .now() + 2) == .timedOut {

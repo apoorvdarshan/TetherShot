@@ -58,7 +58,11 @@ final class AndroidCapture: CaptureBackend {
         return try await capture(device: device)
     }
 
-    func capture(device: CaptureDevice, onRetry: @MainActor () -> Void = {}) async throws -> Data {
+    func capture(
+        device: CaptureDevice,
+        onRetry: @MainActor () -> Void = {},
+        onProgress: (@Sendable (Int) -> Void)? = nil
+    ) async throws -> Data {
         guard let adb = Self.adbPath else {
             throw CaptureError.other("Android platform tools are not installed.")
         }
@@ -68,7 +72,7 @@ final class AndroidCapture: CaptureBackend {
         var lastError: CaptureError?
         var stalledSerial: String?
         for serial in aliases {
-            do { return try await screenshot(adb: adb, serial: serial) }
+            do { return try await screenshot(adb: adb, serial: serial, onProgress: onProgress) }
             catch is WirelessStall { stalledSerial = stalledSerial ?? serial }
             catch let error as CaptureError { lastError = error }
         }
@@ -86,7 +90,7 @@ final class AndroidCapture: CaptureBackend {
                 guard identity.status == 0,
                       DeviceIdentity.android(androidID: identity.stdout, adbSerial: candidate.captureID) == device.id
                 else { continue }
-                do { return try await screenshot(adb: adb, serial: candidate.captureID) }
+                do { return try await screenshot(adb: adb, serial: candidate.captureID, onProgress: onProgress) }
                 catch is WirelessStall { stalledSerial = stalledSerial ?? candidate.captureID }
                 catch let error as CaptureError { lastError = error }
             }
@@ -94,7 +98,7 @@ final class AndroidCapture: CaptureBackend {
         if let serial = stalledSerial {
             await onRetry()
             await reconnectIfStale(adb: adb, serial: serial)
-            do { return try await screenshot(adb: adb, serial: serial, retry: true) }
+            do { return try await screenshot(adb: adb, serial: serial, retry: true, onProgress: onProgress) }
             catch is WirelessStall {
                 throw CaptureError.other("Android Wi-Fi transfer stalled. Toggle Wireless debugging on your phone or connect USB, then refresh.")
             }
@@ -118,14 +122,23 @@ final class AndroidCapture: CaptureBackend {
         _ = await Proc.run(adb, ["connect", serial], timeout: 6)
     }
 
-    private func screenshot(adb: String, serial: String, retry: Bool = false) async throws -> Data {
+    private func screenshot(
+        adb: String,
+        serial: String,
+        retry: Bool = false,
+        onProgress: (@Sendable (Int) -> Void)?
+    ) async throws -> Data {
         let wireless = AndroidDeviceParser.isWireless(serial: serial)
         let command = retry ? ["shell", "-T", "screencap", "-p"] : ["exec-out", "screencap", "-p"]
         Log.shared.log("android: \(retry ? "retry" : "direct") screencap")
         let shot = await Proc.runData(
             adb,
             ["-s", serial] + command,
-            timeout: retry ? 20 : 8
+            // Keep a slow transfer alive while bytes arrive. A stalled
+            // header alone must not make the user wait the full minute.
+            timeout: wireless ? 60 : 8,
+            idleTimeout: wireless ? (retry ? 12 : 8) : nil,
+            onProgress: wireless ? onProgress : nil
         )
         let png = shot.stdout.starts(with: [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])
         let complete = png && shot.stdout.suffix(12).elementsEqual([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
