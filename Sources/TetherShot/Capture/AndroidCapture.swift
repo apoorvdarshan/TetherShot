@@ -58,7 +58,7 @@ final class AndroidCapture: CaptureBackend {
         return try await capture(device: device)
     }
 
-    func capture(device: CaptureDevice) async throws -> Data {
+    func capture(device: CaptureDevice, onRetry: @MainActor () -> Void = {}) async throws -> Data {
         guard let adb = Self.adbPath else {
             throw CaptureError.other("Android platform tools are not installed.")
         }
@@ -66,8 +66,10 @@ final class AndroidCapture: CaptureBackend {
         let candidates = try await currentDevices(adbPath: adb)
         let aliases = AndroidDeviceParser.matchingSerials(requested: device.captureID, candidates: candidates)
         var lastError: CaptureError?
+        var stalledSerial: String?
         for serial in aliases {
             do { return try await screenshot(adb: adb, serial: serial) }
+            catch is WirelessStall { stalledSerial = stalledSerial ?? serial }
             catch let error as CaptureError { lastError = error }
         }
 
@@ -85,20 +87,54 @@ final class AndroidCapture: CaptureBackend {
                       DeviceIdentity.android(androidID: identity.stdout, adbSerial: candidate.captureID) == device.id
                 else { continue }
                 do { return try await screenshot(adb: adb, serial: candidate.captureID) }
+                catch is WirelessStall { stalledSerial = stalledSerial ?? candidate.captureID }
                 catch let error as CaptureError { lastError = error }
+            }
+        }
+        if let serial = stalledSerial {
+            await onRetry()
+            await reconnectIfStale(adb: adb, serial: serial)
+            do { return try await screenshot(adb: adb, serial: serial, retry: true) }
+            catch is WirelessStall {
+                throw CaptureError.other("Android Wi-Fi transfer stalled. Toggle Wireless debugging on your phone or connect USB, then refresh.")
             }
         }
         throw lastError ?? CaptureError.other("Android device disconnected. Reconnect USB or Wi-Fi; TetherShot will retry.")
     }
 
-    private func screenshot(adb: String, serial: String) async throws -> Data {
-        Log.shared.log("android: direct screencap \(serial)")
+    private struct WirelessStall: Error {}
+
+    // ADB can report "device" long after the transport stops answering.
+    // Only reconnect a still-advertised Bonjour service, never a reusable IP
+    // address or the shared ADB server.
+    private func reconnectIfStale(adb: String, serial: String) async {
+        guard AndroidDeviceParser.isBonjourSerial(serial) else { return }
+        let probe = await Proc.runData(adb, ["-s", serial, "shell", "echo", "ok"], timeout: 2)
+        guard probe.timedOut else { return }
+        let services = await Proc.run(adb, ["mdns", "services"], timeout: 2)
+        guard services.status == 0, AndroidDeviceParser.isAdvertised(serial, in: services.stdout) else { return }
+        Log.shared.log("android: reconnecting unresponsive Wi-Fi device")
+        _ = await Proc.run(adb, ["-s", serial, "reconnect"], timeout: 3)
+        _ = await Proc.run(adb, ["connect", serial], timeout: 6)
+    }
+
+    private func screenshot(adb: String, serial: String, retry: Bool = false) async throws -> Data {
+        let wireless = AndroidDeviceParser.isWireless(serial: serial)
+        let command = retry ? ["shell", "-T", "screencap", "-p"] : ["exec-out", "screencap", "-p"]
+        Log.shared.log("android: \(retry ? "retry" : "direct") screencap")
         let shot = await Proc.runData(
             adb,
-            ["-s", serial, "exec-out", "screencap", "-p"],
-            timeout: 8
+            ["-s", serial] + command,
+            timeout: retry ? 20 : 8
         )
-        guard shot.status == 0, shot.stdout.starts(with: [0x89, 0x50, 0x4E, 0x47]) else {
+        let png = shot.stdout.starts(with: [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])
+        let complete = png && shot.stdout.suffix(12).elementsEqual([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+        if shot.timedOut || (png && !complete) {
+            Log.shared.log("android: incomplete capture (\(shot.stdout.count) bytes, timeout: \(shot.timedOut))")
+            if wireless { throw WirelessStall() }
+            throw CaptureError.other("Android USB transfer interrupted. Reconnect the cable and refresh devices.")
+        }
+        guard shot.status == 0, complete else {
             throw CaptureError.other(Self.message(from: shot.stderr, fallback: "Android capture failed."))
         }
         return shot.stdout
@@ -236,6 +272,14 @@ enum AndroidDeviceParser {
 
     static func isBonjourSerial(_ serial: String) -> Bool {
         serial.lowercased().hasSuffix("._adb-tls-connect._tcp")
+    }
+
+    static func isAdvertised(_ serial: String, in services: String) -> Bool {
+        services.split(whereSeparator: \.isNewline).contains { line in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count >= 3, fields[fields.count - 2] == "_adb-tls-connect._tcp" else { return false }
+            return fields.dropLast(2).joined(separator: " ") + "._adb-tls-connect._tcp" == serial
+        }
     }
 
     private static func isEmulator(serial: String, fields: [String]) -> Bool {

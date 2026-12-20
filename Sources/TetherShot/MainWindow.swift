@@ -84,6 +84,7 @@ private struct CaptureDashboardSection: View {
                     ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
                         DeviceControlRow(
                             device: device,
+                            capturingDeviceID: model.capturingDeviceID,
                             capture: { model.capture(device) },
                             hide: { model.hideDevice(device) }
                         )
@@ -123,6 +124,7 @@ private struct CaptureDashboardSection: View {
                     if model.devices.count > 1 {
                         Button("Screenshot All", systemImage: "camera.fill", action: model.captureAll)
                             .buttonStyle(.borderedProminent)
+                            .disabled(model.isCapturing)
                     }
                     Spacer()
                 }
@@ -355,6 +357,7 @@ private struct ProjectDashboardSection: View {
 
 private struct DeviceControlRow: View {
     let device: CaptureDevice
+    let capturingDeviceID: String?
     let capture: () -> Void
     let hide: () -> Void
 
@@ -372,9 +375,10 @@ private struct DeviceControlRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Capture", systemImage: "camera.fill", action: capture)
+            Button(capturingDeviceID == device.id ? "Capturing…" : "Capture", systemImage: "camera.fill", action: capture)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .disabled(capturingDeviceID != nil)
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Hide This Device", systemImage: "eye.slash", action: hide)
             }

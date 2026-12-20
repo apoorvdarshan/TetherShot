@@ -13,6 +13,7 @@ enum Proc {
         let status: Int32
         let stdout: Data
         let stderr: String
+        let timedOut: Bool
     }
 
     static func run(_ launchPath: String, _ arguments: [String], timeout: TimeInterval) async -> Result {
@@ -49,6 +50,12 @@ enum Proc {
         process.standardOutput = outPipe
         process.standardError = errPipe
 
+        do {
+            try process.run()
+        } catch {
+            return DataResult(status: -1, stdout: Data(), stderr: error.localizedDescription, timedOut: false)
+        }
+
         // Drain pipes concurrently so a chatty tool can't fill the buffer and deadlock.
         var outData = Data()
         var errData = Data()
@@ -58,26 +65,27 @@ enum Proc {
         drain.enter()
         DispatchQueue.global().async { errData = errPipe.fileHandleForReading.readDataToEndOfFile(); drain.leave() }
 
-        do {
-            try process.run()
-        } catch {
-            return DataResult(status: -1, stdout: Data(), stderr: error.localizedDescription)
-        }
-
         let deadline = DispatchTime.now() + timeout
         let exited = DispatchGroup()
         exited.enter()
         DispatchQueue.global().async { process.waitUntilExit(); exited.leave() }
-        if exited.wait(timeout: deadline) == .timedOut {
+        let timedOut = exited.wait(timeout: deadline) == .timedOut
+        if timedOut {
             process.terminate()
-            _ = exited.wait(timeout: .now() + 2)
+            if exited.wait(timeout: .now() + 2) == .timedOut {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                return DataResult(status: -1, stdout: Data(), stderr: "Command timed out.", timedOut: true)
+            }
         }
 
-        _ = drain.wait(timeout: .now() + 3)
+        guard drain.wait(timeout: .now() + 3) == .success else {
+            return DataResult(status: -1, stdout: Data(), stderr: "Output timed out.", timedOut: true)
+        }
         return DataResult(
-            status: process.terminationStatus,
+            status: timedOut ? -1 : process.terminationStatus,
             stdout: outData,
-            stderr: String(data: errData, encoding: .utf8) ?? ""
+            stderr: String(data: errData, encoding: .utf8) ?? "",
+            timedOut: timedOut
         )
     }
 }

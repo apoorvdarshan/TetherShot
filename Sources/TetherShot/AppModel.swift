@@ -39,7 +39,8 @@ final class AppModel: ObservableObject {
     private let android = AndroidCapture()
     private let updater = Updater()
     private var hotKey: HotKey?
-    private var isCapturing = false
+    @Published private(set) var capturingDeviceID: String?
+    var isCapturing: Bool { capturingDeviceID != nil }
     private var discoveredDevices: [CaptureDevice] = []
     var dockVisibilityDidChange: ((Bool) -> Void)?
 
@@ -64,6 +65,7 @@ final class AppModel: ObservableObject {
     /// Merges USB (AVFoundation, instant) and Wi-Fi (tunneld) device lists.
     func refreshDevices() {
         guard !isRefreshingDevices else { return }
+        let statusBeforeRefresh = lastStatus
         isRefreshingDevices = true
         let usbDevices = usb.discoverDevices()
         applyDiscoveredDevices(usbDevices)            // show USB immediately
@@ -77,6 +79,7 @@ final class AppModel: ObservableObject {
             applyDiscoveredDevices(
                 (await refreshedUSBDevices) + (await wirelessDevices) + (await androidDevices)
             )
+            guard !isCapturing, lastStatus == statusBeforeRefresh else { return }
             if devices.isEmpty {
                 if hiddenConnectedDeviceCount > 0 {
                     lastStatus = "All connected phones are hidden. Restore one under Hidden Devices."
@@ -228,8 +231,8 @@ final class AppModel: ObservableObject {
             return
         }
         guard !isCapturing else { return }
-        isCapturing = true
-        defer { isCapturing = false }
+        capturingDeviceID = device.id
+        defer { capturingDeviceID = nil }
         lastStatus = "Capturing \(device.name)…"
         Log.shared.log("performCapture: '\(device.name)' [\(device.connection.rawValue)] -> \(destinationFolder.path)")
         do {
@@ -246,7 +249,9 @@ final class AppModel: ObservableObject {
             case .wireless:
                 png = try await wireless.capture(deviceID: device.captureID)
             case .androidUSB, .androidWireless:
-                png = try await android.capture(device: device)
+                png = try await android.capture(device: device) {
+                    self.lastStatus = "Android Wi-Fi stalled. Retrying \(device.name)…"
+                }
             }
             try save(png: png, device: device)
             await pasteIfNeeded(destination: pasteDestination, clipboardChangeCount: NSPasteboard.general.changeCount)
