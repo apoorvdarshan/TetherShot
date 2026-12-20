@@ -117,7 +117,10 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
             return ('old' if not server.sessions else 'new', 1234)
         server = helper.Server()
         out = io.BytesIO()
-        with patch.object(helper, 'Server', return_value=server), patch.object(helper, 'Session', SlowSession), patch.object(helper, '_read_line_or_timeout', side_effect=read), patch.object(helper, 'list_tunnels', return_value=tunnels()), patch.object(helper, 'tunnel_address', side_effect=address):
+        with patch.object(helper, 'require_supported_engine'), \
+                patch.object(helper, 'Server', return_value=server), patch.object(helper, 'Session', SlowSession), \
+                patch.object(helper, '_read_line_or_timeout', side_effect=read), \
+                patch.object(helper, 'list_tunnels', return_value=tunnels()), patch.object(helper, 'tunnel_address', side_effect=address):
             await asyncio.wait_for(helper.serve(out), 3)
         self.assertIn('new', closed)
         self.assertEqual(out.getvalue(), b'K\0\0\0\0P\0\0\0\3png')
@@ -157,7 +160,7 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
 
 
 class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
-    """tunneld lost the phone; Apple's tunnel (pymobiledevice3 11+) still reaches it."""
+    """Discovery and capture with both Apple and tunneld connections."""
 
     async def asyncSetUp(self):
         self.server = helper.Server()
@@ -265,6 +268,23 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.server.sessions['phone'].address, helper.NATIVE)
         self.assertTrue(fallback.closed)
 
+    async def test_foreground_fallback_retries_only_a_changed_address(self):
+        for latest in [('old', 1234), ('new', 1234)]:
+            with self.subTest(latest=latest), \
+                    patch.object(helper, 'tunnel_address', side_effect=[('old', 1234), latest]), \
+                    patch.object(self.server, 'open_native', side_effect=ConnectionError('unavailable')), \
+                    patch.object(self.server, 'open_tunneld', side_effect=[asyncio.TimeoutError(), FakeSession(latest)]) as connect:
+                if latest[0] == 'old':
+                    with self.assertRaisesRegex(RuntimeError, 'TimeoutError'):
+                        await self.server.connect('phone')
+                    self.assertEqual(connect.await_count, 1)
+                else:
+                    session = await self.server.connect('phone')
+                    self.assertEqual(session.address, latest)
+                    self.assertEqual(connect.await_count, 2)
+                    connect.assert_awaited_with('phone', latest)
+                await self.server.forget('phone')
+
     async def test_failed_apple_tunnel_attempt_keeps_working_fallback(self):
         class NoAppleTunnel(FakeSession):
             async def open(self):
@@ -291,17 +311,27 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
                 due.append(self.server.native_backoff['phone'])
         self.assertEqual(due, [30, 60, 120, 240, 300, 300, 300])
 
-    async def test_idle_probe_replaces_dead_connection(self):
+    async def test_idle_probe_replaces_displaced_native_connection_with_tunneld(self):
         class Dead(FakeSession):
             async def probe(self):
                 raise ConnectionResetError('gone')
         dead = Dead(helper.NATIVE, 'phone')
         self.server.sessions['phone'] = dead
         self.server.wanted['phone'] = asyncio.get_running_loop().time()
-        await self.server.refresh()
+        with patch.object(helper, 'list_tunnels', return_value=tunnels()):
+            await self.server.refresh()
+            await self.server.refresh()
         self.assertTrue(dead.closed)
-        self.assertIsNot(self.server.sessions['phone'], dead)
-        self.assertEqual(self.server.sessions['phone'].address, helper.NATIVE)
+        self.assertEqual(self.server.sessions['phone'].address, ('new', 1234))
+        self.assertIn('phone', self.server.native_next)
+        await self.server.forget('phone')
+        self.assertNotIn('phone', self.server.native_next)
+
+    async def test_failed_browse_does_not_keep_absent_phone_forever(self):
+        self.server.native_list = {'phone': 'Phone'}
+        with patch.object(helper, 'browse_native', side_effect=ConnectionError):
+            await self.server.refresh_native_list()
+        self.assertEqual(self.server.native_list, {})
 
     async def test_recently_used_connection_is_not_probed_until_mac_wakes(self):
         session = FakeSession(helper.NATIVE, 'phone')
@@ -372,7 +402,7 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(3600)
         dead = Dead(helper.NATIVE, 'phone')
         self.server.sessions['phone'] = dead
-        with patch.object(helper, '_PROBE_TIMEOUT', 0.01):
+        with patch.object(helper, '_PROBE_TIMEOUT', 0.01), patch.object(helper, 'list_tunnels', return_value={}):
             png = await self.server.capture('phone')
         self.assertEqual(png, b'png')
         self.assertTrue(dead.closed)
@@ -380,11 +410,31 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_caps_reports_apple_tunnel_support(self):
         out = io.BytesIO()
-        with patch.object(helper, '_read_line_or_timeout', side_effect=[b'caps\n', b'']), \
+        with patch.object(helper, 'require_supported_engine'), \
+                patch.object(helper, '_read_line_or_timeout', side_effect=[b'caps\n', b'']), \
                 patch.object(helper, 'Server', return_value=self.server):
             await helper.serve(out)
-        payload = b'{"native": true}'
+        payload = b'{"native": true, "engine": true}'
         self.assertEqual(out.getvalue(), b'J' + len(payload).to_bytes(4, 'big') + payload)
+
+    async def test_outdated_engine_cannot_claim_native_support(self):
+        out = io.BytesIO()
+        with patch.object(helper, 'require_supported_engine', side_effect=RuntimeError('outdated')), \
+                patch.object(helper, '_read_line_or_timeout', side_effect=[b'caps\n', b'shot phone\n', b'']):
+            await helper.serve(out)
+        data = out.getvalue()
+        end = 5 + int.from_bytes(data[1:5], 'big')
+        self.assertEqual(json.loads(data[5:end]), {'native': False, 'engine': False})
+        self.assertEqual(data[end:], b'E\0\0\0\10outdated')
+
+    async def test_transfer_timeout_has_a_separate_response(self):
+        out = io.BytesIO()
+        self.server.capture = AsyncMock(side_effect=helper.TransferTimeout)
+        with patch.object(helper, 'require_supported_engine'), \
+                patch.object(helper, 'Server', return_value=self.server), \
+                patch.object(helper, '_read_line_or_timeout', side_effect=[b'shot phone\n', b'']):
+            await helper.serve(out)
+        self.assertEqual(out.getvalue(), b'T\0\0\0\0')
 
     async def test_stale_list_answers_at_once_and_refreshes_in_background(self):
         release = asyncio.Event()
@@ -411,12 +461,13 @@ class NativeFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_browse_keeps_only_authenticated_reachable_real_phones(self):
         def device(udid, connection='available', auth='authenticated', virtual=False):
-            return {'udid': udid, 'name': udid.upper(), 'virtual': virtual,
+            return {'udid': udid, 'name': udid.upper(), 'virtual': virtual, 'model': 'iPhone17,3',
                     'connectionState': {'rawCase': connection}, 'authState': {'rawCase': auth}}
         fake = types.ModuleType('pymobiledevice3.remote.native_tunnel')
         fake.browse_native_devices = AsyncMock(return_value=[
             device('a'), device('b', connection='connected'), device('c', connection='unavailable'),
             device('d', auth='unpaired'), device('e', virtual=True),
+            dict(device('f'), model='iPad15,7'), dict(device('g'), model='Watch7,1'),
         ])
         with patch.dict(sys.modules, {'pymobiledevice3.remote.native_tunnel': fake}):
             self.assertEqual(await helper.browse_native(), {'a': 'A', 'b': 'B'})

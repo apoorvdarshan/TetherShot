@@ -100,8 +100,10 @@ final class WirelessScreenshotSessionTests: XCTestCase {
         while read command udid; do
           if [ "$command" = "warm" ]; then
             echo "$udid" >> '\(log.path)'
+            printf 'K\\000\\000\\000\\000'
+          else
+            printf 'P\\000\\000\\000\\003png'
           fi
-          printf 'K\\000\\000\\000\\000'
         done
         """)
 
@@ -129,6 +131,8 @@ final class WirelessScreenshotSessionTests: XCTestCase {
           if [ "$command" = "warm" ] && [ ! -e '\(marker.path)' ]; then
             touch '\(marker.path)'
             printf 'E\\000\\000\\000\\004boom'
+          elif [ "$command" = "shot" ]; then
+            printf 'P\\000\\000\\000\\003png'
           else
             if [ "$command" = "warm" ]; then echo "$udid" >> '\(log.path)'; fi
             printf 'K\\000\\000\\000\\000'
@@ -153,7 +157,8 @@ final class WirelessScreenshotSessionTests: XCTestCase {
         let session = try session(helper: """
         while read command udid; do
           if [ "$command" = "warm" ]; then echo "$udid" >> '\(log.path)'; fi
-          printf 'K\\000\\000\\000\\000'
+          if [ "$command" = "shot" ]; then printf 'P\\000\\000\\000\\003png'
+          else printf 'K\\000\\000\\000\\000'; fi
         done
         """)
 
@@ -174,7 +179,8 @@ final class WirelessScreenshotSessionTests: XCTestCase {
         let session = try session(helper: """
         while read command udid; do
           echo "$command $udid" >> '\(log.path)'
-          printf 'K\\000\\000\\000\\000'
+          if [ "$command" = "shot" ]; then printf 'P\\000\\000\\000\\003png'
+          else printf 'K\\000\\000\\000\\000'; fi
         done
         """)
         session.warm(deviceID: "abc")
@@ -198,22 +204,48 @@ final class WirelessScreenshotSessionTests: XCTestCase {
         XCTAssertEqual(devices, ["abc": "Noah"])
     }
 
-    func testSupportsNativeTunnelReadsHelperCaps() async throws {
+    func testCapabilitiesRequireTheHelperToRespond() async throws {
         let supported = try session(helper: """
         while read command udid; do
-          [ "$command" = caps ] && printf 'J\\000\\000\\000\\020{"native": true}'
+          [ "$command" = caps ] && printf 'J\\000\\000\\000\\035{"native":true,"engine":true}'
         done
         """)
-        let supportsNative = await supported.supportsNativeTunnel()
-        XCTAssertTrue(supportsNative)
+        let caps = await supported.capabilities()
+        XCTAssertEqual(caps, ["native": true, "engine": true])
 
         let unsupported = try session(helper: """
         while read command udid; do
           printf 'E\\000\\000\\000\\004nope'
         done
         """)
-        let fallback = await unsupported.supportsNativeTunnel()
-        XCTAssertFalse(fallback)
+        let fallback = await unsupported.capabilities()
+        XCTAssertNil(fallback)
+    }
+
+    func testTransferTimeoutIsDistinctFromConnectionFailure() async throws {
+        let helper = try session(helper: "while read command udid; do printf 'T\\000\\000\\000\\000'; done")
+        do {
+            _ = try await helper.capture(deviceID: "abc")
+            XCTFail("Timed out transfer reported success")
+        } catch {
+            XCTAssertTrue(error is WirelessTransferTimeout)
+        }
+    }
+
+    func testDiscoveryIncludesNativeOnlyPhonesAlongsideTunneledPhones() {
+        let phones = WirelessCapture.discoveredPhones(
+            tunneled: ["abc", "def"], native: ["abc": "Phone", "DEF": "Other", "ghi": "Third"],
+            names: ["def": "Second"]
+        )
+        XCTAssertEqual(phones.map(\.captureID), ["abc", "def", "ghi"])
+        XCTAssertEqual(phones.map(\.name), ["Phone", "Second", "Third"])
+    }
+
+    func testCLIUsesOnlyTheRequestedPhonesTunnel() {
+        let tunnels = ["abc": ["utun1"], "def": []]
+        XCTAssertEqual(WirelessCapture.transport(for: "abc", tunnels: tunnels), ["--tunnel", "abc"])
+        XCTAssertEqual(WirelessCapture.transport(for: "def", tunnels: tunnels), ["--native", "--udid", "def"])
+        XCTAssertEqual(WirelessCapture.transport(for: "ghi", tunnels: tunnels), ["--native", "--udid", "ghi"])
     }
 
     func testNativeDevicesIsEmptyWhenHelperCannotList() async throws {

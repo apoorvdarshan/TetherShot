@@ -133,13 +133,17 @@ Open TetherShot from Applications or Spotlight, or click its menu-bar icon, then
 
 ## Wireless (Wi-Fi) setup — one time
 
-With **pymobiledevice3 11 or newer**, Wi-Fi capture rides the tunnel macOS already keeps to paired iPhones (the one Xcode uses for wireless debugging), so no daemon or admin password is needed:
+**On the main branch (after v1.0.23):** TetherShot tries the connection macOS
+already maintains with a paired iPhone. If you have `pymobiledevice3` 11.49.5
+or newer and the phone appears over Wi-Fi, try a capture first. You can use
+this connection without installing a background service. Xcode shares it,
+so wireless debugging can interrupt a capture.
 
-```bash
-pip3 install -U pymobiledevice3            # the engine (11+)
-```
-
-Older pymobiledevice3 needs a root LaunchDaemon (`tunneld`) that keeps a RemoteXPC tunnel alive. With 11+ it is optional and only used as a fallback, so it is worth keeping if macOS's tunnel can't reach your phone:
+For a new setup, open **Connections → iPhone Wi-Fi → Set Up…**. This installs
+the capture engine and a separate service (`tunneld`) with administrator
+approval. Version 1.0.23 uses this service for Wi-Fi capture. Newer builds
+can fall back to it when the macOS connection is unavailable.
+If you installed the CLI, you can also run:
 
 ```bash
 tethershot setup-wifi  # installs/repairs the engine and tunnel (admin approval)
@@ -198,7 +202,7 @@ tethershot version    # print the installed version
 | Component | Role |
 |---|---|
 | `USBCapture` | Flips the CoreMediaIO screen-capture flag, finds the iPhone as a `.muxed` device, grabs one frame → PNG |
-| `WirelessCapture` | Captures over Wi-Fi through `scripts/wireless-screenshot.py`: macOS's own tunnel first (pymobiledevice3 11+), the `tunneld` HTTP API as fallback |
+| `WirelessCapture` | Captures over Wi-Fi through `scripts/wireless-screenshot.py`, using macOS's connection to the iPhone with `tunneld` as a fallback |
 | `AndroidCapture` | Uses ADB device discovery, stable Android IDs, and native `screencap` PNG transfer |
 | `Updater` | Checks GitHub Releases, verifies the asset digest and Developer ID signature, then atomically replaces and relaunches the current app |
 | `AppModel` | Main-actor state: device list, destination folder, options, status |
