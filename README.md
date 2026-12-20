@@ -164,6 +164,18 @@ After that you can unplug. While the iPhone and Mac share a Wi-Fi network, the m
 
 > **Why not AirPlay mirroring?** On macOS Tahoe, a mirrored iPhone window blacks out whenever a capture context is active — so TetherShot uses the developer-services path instead, capturing the device's own framebuffer regardless of transport.
 
+## Troubleshooting: Android screenshots stall over Wi-Fi
+
+If `adb devices` shows your phone as `device` but captures time out on 2.4 GHz Wi-Fi, try this on the phone:
+
+1. Turn off **Settings → Location → Location services → Bluetooth scanning**. If the menu differs, search Settings for “Bluetooth scanning”.
+2. Turn off **Bluetooth** too. This disconnects Bluetooth accessories.
+3. Keep **Wi-Fi** and **Wireless debugging** on, leave **Airplane mode** off, and try three captures in a row.
+
+All three captures finished in under four seconds each on a LAVA LZG411 running Android 15. You can restore both Bluetooth settings after testing. Leaving scanning off can affect location accuracy.
+
+See [issue #17](https://github.com/apoorvdarshan/TetherShot/issues/17) for timings, diagnostic commands, and how to share results from another phone.
+
 ## CLI
 
 ```bash
